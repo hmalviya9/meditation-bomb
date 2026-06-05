@@ -1,0 +1,1245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ENTOPTIC, LIVE — Kiran Asha</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; background: #000; color: #d8d4cb;
+    font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+    height: 100vh; overflow: hidden;
+  }
+
+  /* Single fullscreen art canvas, ending above the bottom strip */
+  #stage { position: fixed; top: 0; left: 0; right: 0; bottom: 64px; background: #000; }
+  #sketch-holder { position: absolute; inset: 0; }
+  #sketch-holder canvas { display: block; }
+
+  /* Bottom strip — title, yantra, stats */
+  .bottom-field {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 64px;
+    background: #060606; border-top: 1px solid #181818;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 26px; box-sizing: border-box;
+    font-size: 10px; letter-spacing: 0.18em;
+    z-index: 9;
+  }
+  .bottom-field .title { color: #d8d4cb; font-weight: 500; letter-spacing: 0.22em; }
+  .bottom-field .title .meta { color: #4a463e; margin-left: 10px; font-weight: 400; }
+  .bottom-field .yantra { color: #d8d4cb; letter-spacing: 0.26em; font-size: 11px; }
+  .bottom-field .group { display: flex; gap: 16px; align-items: center; }
+  .bottom-field .stat .key { color: #4a463e; }
+  .bottom-field .stat .val { color: #d8d4cb; font-variant-numeric: tabular-nums; margin-left: 4px; }
+
+  /* Camera panel — bottom-right, just above bottom strip */
+  .camera-panel {
+    position: fixed; right: 18px; bottom: 82px;
+    width: 220px; height: 165px;
+    background: #050505; border: 1px solid #1f1f1f;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    overflow: hidden; z-index: 8;
+  }
+  .camera-panel video,
+  .camera-panel canvas {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+  .camera-panel video { opacity: 0; transition: opacity 0.4s ease; }
+  .camera-panel video.visible {
+    opacity: 1; filter: grayscale(1) contrast(1.05) brightness(0.7);
+  }
+  .camera-panel .face-canvas { z-index: 2; pointer-events: none; }
+  .camera-panel .cam-label {
+    position: absolute; left: 8px; top: 6px; z-index: 3;
+    font-size: 8px; letter-spacing: 0.22em;
+    color: rgba(216,212,203,0.72); text-transform: uppercase;
+    pointer-events: none;
+  }
+  .camera-panel .cam-label b { color: #d8d4cb; }
+
+  #status {
+    position: fixed;
+    bottom: 76px;
+    left: 0; right: 0;
+    z-index: 7;
+    color: #d8d4cb; font-size: 11px; text-align: center;
+    letter-spacing: 0.18em; line-height: 1.6;
+    pointer-events: none;
+    text-shadow: 0 0 8px #000, 0 0 12px #000;
+  }
+  #status.hidden { display: none; }
+
+  .control-bar {
+    position: fixed; top: 18px; right: 18px; z-index: 11;
+    display: flex; gap: 8px;
+    background: rgba(8,8,8,0.7); padding: 6px 8px; border: 1px solid #1a1a1a;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .control-bar button {
+    background: transparent; border: 1px solid #2a2a2a;
+    color: #b8b4ab; padding: 5px 10px; font: inherit; font-size: 10px;
+    letter-spacing: 0.16em; cursor: pointer;
+  }
+  .control-bar button:hover { border-color: #d8d4cb; color: #fff; }
+  .control-bar button:disabled { cursor: default; opacity: 0.55; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div id="sketch-holder"></div>
+</div>
+
+<div class="camera-panel">
+  <span class="cam-label"><b>EYE</b> · LIVE</span>
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="faceCanvas" class="face-canvas" width="440" height="330"></canvas>
+</div>
+
+<div class="bottom-field">
+  <div class="title">ENTOPTIC, LIVE<span class="meta">DRISHTI · KIRAN ASHA, 2026</span></div>
+  <div class="yantra" id="symVal">SRI YANTRA</div>
+  <div class="group">
+    <span class="stat"><span class="key">SPECTRUM</span><span class="val" id="wlVal">700nm</span></span>
+    <span class="stat"><span class="key">EAR</span><span class="val" id="earVal">—</span></span>
+    <span class="stat"><span class="key">OPEN</span><span class="val" id="openVal">—</span></span>
+    <span class="stat"><span class="key">RATE</span><span class="val" id="rateVal">—/min</span></span>
+    <span class="stat"><span class="key">BLINKS</span><span class="val" id="blinksVal">0</span></span>
+  </div>
+</div>
+
+<div id="status">PERMISSION REQUIRED &nbsp;·&nbsp; Click ENABLE CAMERA above to start</div>
+
+<div class="control-bar">
+  <button id="startBtn">ENABLE CAMERA</button>
+  <button id="audioBtn">ENABLE AUDIO</button>
+  <button id="resetBtn">RESET</button>
+</div>
+
+<script type="module">
+import { FilesetResolver, FaceLandmarker } from
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+window.FilesetResolver = FilesetResolver;
+window.FaceLandmarker = FaceLandmarker;
+window.dispatchEvent(new Event('mediapipe-ready'));
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+<script>
+/* ENTOPTIC, LIVE — clean rebuild
+   Yantra-version visual aesthetic + raag Megh audio + bottom-right camera. */
+
+let LIVE = {
+  openness: 1.0, blinkRate: 8, lastBlinkAgo: 999,
+  recursionDepth: 2, blinkPulse: 0, symmetry: 9,
+  yantraIdx: 0, blinkCount: 0,
+
+  // === SPECTRUM STATE ===
+  // Time since last blink, measured in stare-seconds. Drives spectrum position.
+  stareSeconds: 0,
+  // Current wavelength being "perceived" (380=violet to 700=red).
+  // Starts at 700nm (red, just-blinked) and travels DOWN to 380nm (violet) as stare extends.
+  currentWavelength: 700,
+  // Wavelength captured at last blink — this is what the dance is currently colored by
+  capturedWavelength: 700,
+  // RGB triplet derived from capturedWavelength, used for all particle rendering
+  capturedRGB: [220, 80, 60]
+};
+
+const YANTRA_NAMES = ['SRI YANTRA', 'GANESH YANTRA', 'KALI YANTRA', 'FREE'];
+const YANTRA_SYM   = [9, 8, 8, 6];
+
+// ============================================================
+// VISIBLE SPECTRUM
+// Convert wavelength (in nm, 380–780) to perceptually calibrated RGB.
+// Based on the CIE approximation by Dan Bruton — the standard mapping used
+// in physics visualizations. Each wavelength gets its true color.
+// ============================================================
+function wavelengthToRGB(wavelength) {
+  let R = 0, G = 0, B = 0;
+  if (wavelength >= 380 && wavelength < 440) {
+    R = -(wavelength - 440) / (440 - 380); G = 0; B = 1;
+  } else if (wavelength >= 440 && wavelength < 490) {
+    R = 0; G = (wavelength - 440) / (490 - 440); B = 1;
+  } else if (wavelength >= 490 && wavelength < 510) {
+    R = 0; G = 1; B = -(wavelength - 510) / (510 - 490);
+  } else if (wavelength >= 510 && wavelength < 580) {
+    R = (wavelength - 510) / (580 - 510); G = 1; B = 0;
+  } else if (wavelength >= 580 && wavelength < 645) {
+    R = 1; G = -(wavelength - 645) / (645 - 580); B = 0;
+  } else if (wavelength >= 645 && wavelength <= 780) {
+    R = 1; G = 0; B = 0;
+  }
+  // Intensity falloff at the edges of the visible spectrum
+  // (we don't see violet or deep red as brightly as we see green)
+  let factor = 1;
+  if (wavelength >= 380 && wavelength < 420) {
+    factor = 0.3 + 0.7 * (wavelength - 380) / (420 - 380);
+  } else if (wavelength >= 700 && wavelength <= 780) {
+    factor = 0.3 + 0.7 * (780 - wavelength) / (780 - 700);
+  }
+  // Gamma correction (~0.8) for perceptual brightness
+  return [
+    Math.round(255 * Math.pow(R * factor, 0.8)),
+    Math.round(255 * Math.pow(G * factor, 0.8)),
+    Math.round(255 * Math.pow(B * factor, 0.8))
+  ];
+}
+
+// Stare-time calibration: how seconds map to spectrum position.
+// 0s   → 700nm (red)
+// 4s   → ~580nm (yellow)
+// 8s   → ~490nm (cyan)
+// 12s  → ~440nm (deep blue)
+// 15s+ → 380nm (violet, edge of perception)
+function stareToWavelength(seconds) {
+  const maxStare = 15;
+  const t = Math.min(seconds, maxStare) / maxStare;   // 0..1
+  // Quadratic ease — colors change faster at first (red is "easy"), then slow
+  const eased = t * (2 - t);
+  return 700 - eased * (700 - 380);
+}
+
+// ============================================================
+// AUDIO — raag Megh, with reverb for peaceful resonance
+// ============================================================
+let audioCtx = null, audioReady = false;
+let masterGain, tanpuraGain, bansuriGain, bellsGain, noiseFloorGain, convolverGain, dryGain;
+
+const SA_HZ = 130.81;   // C3 — warmer, lower tonic for peaceful feel
+const MEGH = {
+  Sa_low: SA_HZ / 2, Pa_low: SA_HZ * 1.5 / 2,
+  Sa: SA_HZ, Re: SA_HZ * 9/8, Ma: SA_HZ * 4/3,
+  Pa: SA_HZ * 3/2, ni: SA_HZ * 16/9, Sa_hi: SA_HZ * 2,
+  Re_hi: SA_HZ * 9/4, Ma_hi: SA_HZ * 8/3,
+};
+const MEGH_NOTES = [MEGH.Sa, MEGH.Re, MEGH.Ma, MEGH.Pa, MEGH.ni,
+                    MEGH.Sa_hi, MEGH.Re_hi, MEGH.Ma_hi];
+const YANTRA_NOTES = [MEGH.Sa_hi, MEGH.Pa, MEGH.ni, MEGH.Ma];
+let bansuriPhraseIdx = 0;
+
+async function initAudio() {
+  if (audioReady) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.0;
+
+  // Master low-pass — rolls off harsh frequencies, makes synthesis sound recorded
+  const masterLP = audioCtx.createBiquadFilter();
+  masterLP.type = 'lowpass';
+  masterLP.frequency.value = 5500;
+  masterLP.Q.value = 0.5;
+
+  // Soft compressor for headroom
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -22; comp.ratio.value = 3.5;
+  comp.attack.value = 0.02; comp.release.value = 0.35;
+
+  masterGain.connect(masterLP);
+  masterLP.connect(comp);
+  comp.connect(audioCtx.destination);
+
+  // Convolution reverb — synthesized stone-hall impulse for that peaceful feel
+  const irLen = audioCtx.sampleRate * 3.5;
+  const irBuf = audioCtx.createBuffer(2, irLen, audioCtx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = irBuf.getChannelData(ch);
+    let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+    for (let i = 0; i < irLen; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886*b0 + w*0.0555179;
+      b1 = 0.99332*b1 + w*0.0750759;
+      b2 = 0.96900*b2 + w*0.1538520;
+      b3 = 0.86650*b3 + w*0.3104856;
+      b4 = 0.55000*b4 + w*0.5329522;
+      b5 = -0.7616*b5 - w*0.0168980;
+      const pink = (b0+b1+b2+b3+b4+b5+b6 + w*0.5362) * 0.11;
+      d[i] = pink * Math.exp(-i / (irLen * 0.4));
+      b6 = w * 0.115926;
+    }
+  }
+  const convolver = audioCtx.createConvolver();
+  convolver.buffer = irBuf;
+  convolverGain = audioCtx.createGain(); convolverGain.gain.value = 0.70;
+  dryGain = audioCtx.createGain(); dryGain.gain.value = 0.70;
+  dryGain.connect(masterGain);
+  convolverGain.connect(convolver);
+  convolver.connect(masterGain);
+
+  function makeBus(volume) {
+    const g = audioCtx.createGain();
+    g.gain.value = volume;
+    g.connect(dryGain); g.connect(convolverGain);
+    return g;
+  }
+  tanpuraGain    = makeBus(0.50);
+  bansuriGain    = makeBus(0.32);
+  bellsGain      = makeBus(0.30);
+  noiseFloorGain = makeBus(0.018);
+
+  startTanpura();
+  startWindFloor();
+  audioReady = true;
+  masterGain.gain.setValueAtTime(0, audioCtx.currentTime);
+  masterGain.gain.linearRampToValueAtTime(0.50, audioCtx.currentTime + 5.5);
+}
+
+function pluckString(freq, when, duration, gainNode, brightness = 0.9985) {
+  const ctx = audioCtx;
+  const delaySec = 1 / freq;
+  const noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * delaySec * 1.2), ctx.sampleRate);
+  const data = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.35));
+  }
+  const src = ctx.createBufferSource(); src.buffer = noiseBuffer;
+  const delay = ctx.createDelay(0.05); delay.delayTime.value = delaySec;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 0.5;
+  const fbGain = ctx.createGain(); fbGain.gain.value = brightness;
+  const ws = ctx.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) {
+    const x = (i / 512) - 1;
+    curve[i] = Math.tanh(x * 1.6) * 0.85;
+  }
+  ws.curve = curve;
+  const outGain = ctx.createGain(); outGain.gain.value = 0.4;
+  src.connect(delay); delay.connect(lp);
+  lp.connect(fbGain); fbGain.connect(delay);
+  lp.connect(ws); ws.connect(outGain);
+  outGain.connect(gainNode);
+  outGain.gain.setValueAtTime(0, when);
+  outGain.gain.linearRampToValueAtTime(0.4, when + 0.08);
+  outGain.gain.exponentialRampToValueAtTime(0.001, when + duration);
+  src.start(when); src.stop(when + 0.3);
+  setTimeout(() => {
+    try { fbGain.disconnect(); delay.disconnect(); lp.disconnect(); outGain.disconnect(); ws.disconnect(); } catch(e){}
+  }, (when - ctx.currentTime + duration + 1) * 1000);
+}
+
+function tanpuraString(freq, when, duration, gainNode) {
+  const cents = [-0.0029, 0, 0.0029];
+  for (const c of cents) pluckString(freq * (1 + c), when, duration, gainNode, 0.9985);
+}
+
+function startTanpura() {
+  const cycle = [
+    { freq: MEGH.Pa_low, delay: 0.0 },
+    { freq: MEGH.Sa,     delay: 2.5 },
+    { freq: MEGH.Sa,     delay: 5.0 },
+    { freq: MEGH.Sa_low, delay: 7.5 },
+  ];
+  const period = 10.0, ringDur = 9.0;
+  function scheduleCycle(startTime) {
+    for (const note of cycle) {
+      tanpuraString(note.freq, startTime + note.delay, ringDur, tanpuraGain);
+    }
+  }
+  let nextStart = audioCtx.currentTime + 0.1;
+  scheduleCycle(nextStart); nextStart += period;
+  scheduleCycle(nextStart); nextStart += period;
+  setInterval(() => {
+    if (!audioCtx) return;
+    scheduleCycle(nextStart);
+    nextStart += period;
+  }, period * 1000);
+}
+
+function startWindFloor() {
+  const ctx = audioCtx;
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+  for (let i = 0; i < d.length; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99886*b0 + w*0.0555179;
+    b1 = 0.99332*b1 + w*0.0750759;
+    b2 = 0.96900*b2 + w*0.1538520;
+    b3 = 0.86650*b3 + w*0.3104856;
+    b4 = 0.55000*b4 + w*0.5329522;
+    b5 = -0.7616*b5 - w*0.0168980;
+    d[i] = (b0+b1+b2+b3+b4+b5+b6 + w*0.5362) * 0.11;
+    b6 = w * 0.115926;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 0.6;
+  src.connect(lp); lp.connect(noiseFloorGain); src.start();
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.03;
+  const lfoGain = ctx.createGain(); lfoGain.gain.value = 350;
+  lfo.connect(lfoGain); lfoGain.connect(lp.frequency); lfo.start();
+}
+
+function bansuriNote(freq, duration = 1.6, amp = 0.5) {
+  if (!audioReady) return;
+  const ctx = audioCtx;
+  const t0 = ctx.currentTime;
+  const fund = ctx.createOscillator(); fund.type = 'sine'; fund.frequency.value = freq;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 5.5;
+  const lfoGain = ctx.createGain(); lfoGain.gain.value = freq * 0.008;
+  lfo.connect(lfoGain); lfoGain.connect(fund.frequency);
+  const h2 = ctx.createOscillator(); h2.type = 'sine'; h2.frequency.value = freq * 2;
+  const h3 = ctx.createOscillator(); h3.type = 'sine'; h3.frequency.value = freq * 3;
+  const fundG = ctx.createGain(); fundG.gain.value = 0;
+  const h2G = ctx.createGain(); h2G.gain.value = 0;
+  const h3G = ctx.createGain(); h3G.gain.value = 0;
+  fund.connect(fundG); h2.connect(h2G); h3.connect(h3G);
+  const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.3, ctx.sampleRate);
+  const nd = noiseBuf.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * 0.4;
+  const noiseSrc = ctx.createBufferSource(); noiseSrc.buffer = noiseBuf;
+  const noiseFilt = ctx.createBiquadFilter();
+  noiseFilt.type = 'bandpass'; noiseFilt.frequency.value = freq * 1.5; noiseFilt.Q.value = 4;
+  const noiseG = ctx.createGain(); noiseG.gain.value = 0;
+  noiseSrc.connect(noiseFilt); noiseFilt.connect(noiseG);
+  const outG = ctx.createGain(); outG.gain.value = amp;
+  fundG.connect(outG); h2G.connect(outG); h3G.connect(outG); noiseG.connect(outG);
+  outG.connect(bansuriGain);
+  // Much gentler envelope — peaceful flute swells in over 0.45s, no "pop"
+  const attackEnd = t0 + 0.45;
+  const releaseStart = t0 + duration - 0.55;
+  const noteEnd = t0 + duration;
+  fundG.gain.setValueAtTime(0, t0);
+  fundG.gain.linearRampToValueAtTime(0.55, attackEnd);
+  fundG.gain.setValueAtTime(0.55, releaseStart);
+  fundG.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+  // Harmonics swell more slowly — keeps attack soft
+  h2G.gain.setValueAtTime(0, t0);
+  h2G.gain.linearRampToValueAtTime(0.12, attackEnd);
+  h2G.gain.setValueAtTime(0.12, releaseStart);
+  h2G.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+  h3G.gain.setValueAtTime(0, t0);
+  h3G.gain.linearRampToValueAtTime(0.04, attackEnd);
+  h3G.gain.setValueAtTime(0.04, releaseStart);
+  h3G.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+  // Very gentle breath whisper — no audible pop, just a hint of breath
+  noiseG.gain.setValueAtTime(0, t0);
+  noiseG.gain.linearRampToValueAtTime(0.06, t0 + 0.20);
+  noiseG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+  fund.start(t0); fund.stop(noteEnd + 0.05);
+  h2.start(t0); h2.stop(noteEnd + 0.05);
+  h3.start(t0); h3.stop(noteEnd + 0.05);
+  lfo.start(t0); lfo.stop(noteEnd + 0.05);
+  noiseSrc.start(t0); noiseSrc.stop(t0 + 0.3);
+  setTimeout(() => {
+    try { outG.disconnect(); fundG.disconnect(); h2G.disconnect(); h3G.disconnect(); noiseG.disconnect(); } catch(e){}
+  }, duration * 1000 + 500);
+}
+
+function templeBell(freq, amp = 0.5) {
+  if (!audioReady) return;
+  const ctx = audioCtx;
+  const t0 = ctx.currentTime;
+  const carrier = ctx.createOscillator(); carrier.type = 'sine'; carrier.frequency.value = freq;
+  const mod = ctx.createOscillator(); mod.type = 'sine'; mod.frequency.value = freq * 1.414;
+  const modGain = ctx.createGain(); modGain.gain.value = freq * 4;
+  mod.connect(modGain); modGain.connect(carrier.frequency);
+  const out = ctx.createGain(); out.gain.value = 0;
+  carrier.connect(out); out.connect(bellsGain);
+  const decay = 5.5;
+  out.gain.setValueAtTime(0, t0);
+  out.gain.linearRampToValueAtTime(amp, t0 + 0.005);
+  out.gain.exponentialRampToValueAtTime(0.001, t0 + decay);
+  modGain.gain.setValueAtTime(freq * 4, t0);
+  modGain.gain.exponentialRampToValueAtTime(0.01, t0 + 1.2);
+  carrier.start(t0); carrier.stop(t0 + decay + 0.1);
+  mod.start(t0); mod.stop(t0 + decay + 0.1);
+  setTimeout(() => {
+    try { out.disconnect(); modGain.disconnect(); } catch(e){}
+  }, decay * 1000 + 500);
+}
+
+function audioOnBlink(durationMs, isYantraChange) {
+  if (!audioReady) return;
+  if (isYantraChange) {
+    templeBell(YANTRA_NOTES[LIVE.yantraIdx], 0.65);
+    setTimeout(() => templeBell(YANTRA_NOTES[LIVE.yantraIdx] * 2, 0.18), 80);
+  } else {
+    const direction = Math.random() < 0.55 ? 1 : -1;
+    bansuriPhraseIdx = (bansuriPhraseIdx + direction + MEGH_NOTES.length) % MEGH_NOTES.length;
+    const note = MEGH_NOTES[bansuriPhraseIdx];
+    const dur = 1.8 + Math.min(durationMs, 400) / 400 * 1.7;
+    const amp = 0.40 - Math.min(0.20, LIVE.blinkRate / 60 * 0.30);
+    bansuriNote(note, dur, amp);
+  }
+}
+
+function audioUpdateLoop() {
+  if (audioReady && masterGain && audioCtx.state === 'running') {
+    const target = 0.45 + (1 - LIVE.openness) * 0.30;
+    masterGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.5);
+    if (noiseFloorGain) {
+      const noiseTarget = 0.015 + Math.min(LIVE.blinkRate / 30, 1) * 0.04;
+      noiseFloorGain.gain.setTargetAtTime(noiseTarget, audioCtx.currentTime, 1.0);
+    }
+    if (convolverGain) {
+      const wetTarget = 0.40 + (1 - LIVE.openness) * 0.20;
+      convolverGain.gain.setTargetAtTime(wetTarget, audioCtx.currentTime, 0.8);
+    }
+  }
+  requestAnimationFrame(audioUpdateLoop);
+}
+audioUpdateLoop();
+
+// ============================================================
+// EYE / BLINK DETECTION
+// ============================================================
+let faceLandmarker = null;
+let video = document.getElementById('video');
+let faceCanvas = document.getElementById('faceCanvas');
+let fctx = faceCanvas.getContext('2d');
+const FACE_W = faceCanvas.width;
+const FACE_H = faceCanvas.height;
+let lastVideoTime = -1;
+
+const LEFT_EYE  = [33, 160, 158, 133, 153, 144];
+const RIGHT_EYE = [362, 385, 387, 263, 373, 380];
+const LEFT_EYE_OUTLINE  = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
+const RIGHT_EYE_OUTLINE = [362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398];
+
+function eyeAspectRatio(landmarks, idx) {
+  const p = i => landmarks[idx[i]];
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  return (dist(p(1), p(5)) + dist(p(2), p(4))) / (2 * dist(p(0), p(3)) + 1e-6);
+}
+
+let earBaseline = 0.30, earSamples = [];
+let lidClosed = false, lidClosedAt = 0;
+let blinkTimes = [], blinkCount = 0;
+let smoothEAR = 0.30;
+const statusEl = document.getElementById('status');
+
+async function setupFaceLandmarker() {
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+  faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      delegate: "GPU"
+    },
+    outputFaceBlendshapes: false,
+    runningMode: "VIDEO",
+    numFaces: 1
+  });
+}
+
+async function startCamera() {
+  try {
+    if (!window.FilesetResolver || !window.FaceLandmarker) {
+      throw new Error("Face model library not loaded yet — please wait a moment.");
+    }
+    statusEl.textContent = "Loading face model…";
+    await setupFaceLandmarker();
+    statusEl.textContent = "Requesting camera…";
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+      audio: false
+    });
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    video.play();
+    video.classList.add('visible');
+    statusEl.classList.add('hidden');
+    requestAnimationFrame(detectLoop);
+  } catch (e) {
+    console.error(e);
+    statusEl.classList.remove('hidden');
+    statusEl.innerHTML = "ERROR<br><br>" + (e.message || e) +
+      "<br><br><span style='font-size:9px;opacity:0.6'>Open browser console for details</span>";
+  }
+}
+
+function detectLoop() {
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const result = faceLandmarker.detectForVideo(video, performance.now());
+    fctx.clearRect(0, 0, FACE_W, FACE_H);
+    if (result.faceLandmarks && result.faceLandmarks.length > 0) {
+      const lm = result.faceLandmarks[0];
+      drawEyeOverlay(lm);
+      processBlink(lm);
+      const lEAR = eyeAspectRatio(lm, LEFT_EYE);
+      const rEAR = eyeAspectRatio(lm, RIGHT_EYE);
+      document.getElementById('earVal').textContent = ((lEAR + rEAR) / 2).toFixed(3);
+    } else {
+      LIVE.openness = Math.min(1, LIVE.openness + 0.02);
+    }
+  }
+  LIVE.blinkPulse *= 0.94;
+  LIVE.lastBlinkAgo += 1/60;
+  // Stare-time → spectrum: while eyes are open, the wavelength travels
+  // from red (700nm) toward violet (380nm). A blink resets it.
+  LIVE.stareSeconds = LIVE.lastBlinkAgo;
+  LIVE.currentWavelength = stareToWavelength(LIVE.stareSeconds);
+  // Update spectrum readout
+  const wlEl = document.getElementById('wlVal');
+  if (wlEl) wlEl.textContent = Math.round(LIVE.currentWavelength) + 'nm';
+  requestAnimationFrame(detectLoop);
+}
+
+function drawEyeOverlay(lm) {
+  fctx.save();
+  fctx.translate(FACE_W, 0);
+  fctx.scale(-1, 1);
+  fctx.strokeStyle = 'rgba(245,245,240,0.85)';
+  fctx.lineWidth = 1.2;
+  drawClosedPath(lm, LEFT_EYE_OUTLINE);
+  drawClosedPath(lm, RIGHT_EYE_OUTLINE);
+  fctx.fillStyle = 'rgba(245,245,240,0.95)';
+  for (const i of [468, 473]) {
+    const p = lm[i];
+    fctx.beginPath();
+    fctx.arc(p.x * FACE_W, p.y * FACE_H, 2.5, 0, Math.PI * 2);
+    fctx.fill();
+  }
+  if (LIVE.openness < 0.55) {
+    const intensity = (0.55 - LIVE.openness) / 0.55;
+    fctx.strokeStyle = `rgba(245,245,240,${0.20 + intensity * 0.55})`;
+    fctx.lineWidth = 0.6;
+    for (const i of [468, 473]) {
+      const p = lm[i];
+      const cx = p.x * FACE_W, cy = p.y * FACE_H;
+      const N = 16;
+      for (let k = 0; k < N; k++) {
+        const ang = (k / N) * Math.PI * 2 + Math.sin(k * 1.7) * 0.04;
+        const r0 = 6, r1 = 8 + (12 + Math.sin(k * 2.3) * 4) * intensity;
+        fctx.beginPath();
+        fctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+        fctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+        fctx.stroke();
+      }
+    }
+  }
+  fctx.restore();
+}
+
+function drawClosedPath(lm, idx) {
+  fctx.beginPath();
+  for (let i = 0; i < idx.length; i++) {
+    const p = lm[idx[i]];
+    if (i === 0) fctx.moveTo(p.x * FACE_W, p.y * FACE_H);
+    else fctx.lineTo(p.x * FACE_W, p.y * FACE_H);
+  }
+  fctx.closePath();
+  fctx.stroke();
+}
+
+function processBlink(lm) {
+  const lEAR = eyeAspectRatio(lm, LEFT_EYE);
+  const rEAR = eyeAspectRatio(lm, RIGHT_EYE);
+  const ear = (lEAR + rEAR) / 2;
+  smoothEAR = smoothEAR * 0.7 + ear * 0.3;
+  earSamples.push(ear);
+  if (earSamples.length > 600) earSamples.shift();
+  if (earSamples.length > 60) {
+    const sorted = [...earSamples].sort((a, b) => b - a);
+    earBaseline = sorted[Math.floor(sorted.length * 0.10)];
+  }
+  const closeThreshold = earBaseline * 0.65;
+  const openValue = Math.max(0, Math.min(1,
+    (smoothEAR - closeThreshold * 0.6) / (earBaseline - closeThreshold * 0.6)));
+  LIVE.openness = LIVE.openness * 0.7 + openValue * 0.3;
+  const now = performance.now();
+  if (!lidClosed && smoothEAR < closeThreshold) {
+    lidClosed = true; lidClosedAt = now;
+  } else if (lidClosed && smoothEAR > closeThreshold * 1.15) {
+    lidClosed = false;
+    const dur = now - lidClosedAt;
+    if (dur > 60 && dur < 1500) onBlinkComplete(now, dur);
+  }
+  document.getElementById('openVal').textContent = LIVE.openness.toFixed(2);
+  const cutoff = now - 30000;
+  blinkTimes = blinkTimes.filter(t => t > cutoff);
+  LIVE.blinkRate = (blinkTimes.length / 30) * 60;
+  document.getElementById('rateVal').textContent = LIVE.blinkRate.toFixed(1) + '/min';
+}
+
+function onBlinkComplete(t, durationMs) {
+  blinkCount++;
+  LIVE.blinkCount = blinkCount;
+  blinkTimes.push(t);
+  // Capture the wavelength reached just before this blink — this becomes
+  // the dance's new color until the next blink. The longer the stare,
+  // the further toward violet the captured color.
+  LIVE.capturedWavelength = LIVE.currentWavelength;
+  LIVE.capturedRGB = wavelengthToRGB(LIVE.capturedWavelength);
+  // Reset stare clock — next stare cycle begins now
+  LIVE.lastBlinkAgo = 0;
+  LIVE.stareSeconds = 0;
+  LIVE.blinkPulse = 1.0;
+  LIVE.recursionDepth = Math.min(4, 2 + Math.floor(durationMs / 250));
+  const isYantraChange = durationMs > 500;
+  if (isYantraChange) {
+    LIVE.yantraIdx = (LIVE.yantraIdx + 1) % YANTRA_NAMES.length;
+    LIVE.symmetry = YANTRA_SYM[LIVE.yantraIdx];
+    document.getElementById('symVal').textContent = YANTRA_NAMES[LIVE.yantraIdx];
+  }
+  audioOnBlink(durationMs, isYantraChange);
+  document.getElementById('blinksVal').textContent = blinkCount;
+  // Dispatch blink — surface populations each react in their own physics
+  window.dispatchEvent(new CustomEvent('entoptic-blink', {
+    detail: {
+      duration: durationMs,
+      total: blinkCount,
+      wavelength: LIVE.capturedWavelength,
+      rgb: LIVE.capturedRGB
+    }
+  }));
+}
+
+document.getElementById('startBtn').onclick = startCamera;
+const audioBtn = document.getElementById('audioBtn');
+audioBtn.onclick = async () => {
+  audioBtn.disabled = true;
+  audioBtn.textContent = 'LOADING…';
+  try {
+    await initAudio();
+    audioBtn.textContent = 'AUDIO ON';
+  } catch (e) {
+    console.error(e);
+    audioBtn.disabled = false;
+    audioBtn.textContent = 'ENABLE AUDIO';
+    alert('Audio failed: ' + (e.message || e));
+  }
+};
+const startBtn = document.getElementById('startBtn');
+let mediapipeReady = (typeof window.FilesetResolver !== 'undefined');
+if (!mediapipeReady) {
+  startBtn.disabled = true;
+  startBtn.textContent = 'LOADING MODEL…';
+  window.addEventListener('mediapipe-ready', () => {
+    startBtn.disabled = false;
+    startBtn.textContent = 'ENABLE CAMERA';
+  });
+}
+document.getElementById('resetBtn').onclick = () => {
+  blinkCount = 0; blinkTimes = []; earSamples = [];
+  LIVE.blinkPulse = 0; LIVE.lastBlinkAgo = 999;
+  document.getElementById('blinksVal').textContent = 0;
+};
+
+// ============================================================
+// GENERATIVE DANCE — yantra version's exact aesthetic
+// Crisp lines, particles supporting the central yantra
+// ============================================================
+let W = 540, H = 540;
+let SUN_R = 130, SUN_BUFFER = 10;
+let particles = [], coreParticles = [], fieldParticles = [], waves = [];
+let N_DUST = 280, N_CORE = 90, N_FIELD = 120;
+
+// ============================================================
+// SURFACE TYPES — wind-on-surface physics
+// Each surface responds to a blink (the gust) with its own character:
+// damping, propagation speed, displacement amplitude, recovery time.
+// Different particles belong to different surfaces, creating a polyphonic
+// response — the dance is the world reacting to a single gust.
+// ============================================================
+const SURFACES = {
+  LEAVES:  { name: 'leaves',  damping: 0.86, gust: 4.5, jitter: 0.55, recovery: 0.020, ratio: 0.22 },
+  GRASS:   { name: 'grass',   damping: 0.92, gust: 2.8, jitter: 0.20, recovery: 0.012, ratio: 0.20 },
+  WATER:   { name: 'water',   damping: 0.96, gust: 1.8, jitter: 0.05, recovery: 0.006, ratio: 0.18 },
+  STONE:   { name: 'stone',   damping: 0.98, gust: 0.6, jitter: 0.02, recovery: 0.003, ratio: 0.10 },
+  SKIN:    { name: 'skin',    damping: 0.90, gust: 1.4, jitter: 0.10, recovery: 0.018, ratio: 0.12 },
+  CLOTH:   { name: 'cloth',   damping: 0.88, gust: 3.2, jitter: 0.30, recovery: 0.010, ratio: 0.18 },
+};
+const SURFACE_LIST = Object.values(SURFACES);
+
+function pickSurface() {
+  // Distribute particles by ratio
+  const r = Math.random();
+  let acc = 0;
+  for (const s of SURFACE_LIST) {
+    acc += s.ratio;
+    if (r < acc) return s;
+  }
+  return SURFACE_LIST[0];
+}
+
+function recomputeDimensions() {
+  const sh = document.getElementById('sketch-holder');
+  W = sh.clientWidth || windowWidth;
+  H = sh.clientHeight || (windowHeight - 64);
+  const minDim = Math.min(W, H);
+  SUN_R = Math.round(minDim * 0.18);
+  SUN_BUFFER = Math.round(SUN_R * 0.08);
+  const areaScale = (W * H) / (540 * 540);
+  N_DUST  = Math.round(280 * Math.min(2.5, areaScale));
+  N_CORE  = Math.round(90  * Math.min(2.0, areaScale));
+  N_FIELD = Math.round(120 * Math.min(2.5, areaScale));
+}
+
+function setup() {
+  recomputeDimensions();
+  // Initialize spectrum — start at red, the first wavelength
+  LIVE.capturedWavelength = 700;
+  LIVE.capturedRGB = wavelengthToRGB(700);
+  const c = createCanvas(W, H);
+  c.parent('sketch-holder');
+  pixelDensity(Math.min(2, displayDensity()));
+  background(0);
+  for (let i = 0; i < N_DUST; i++) particles.push(spawnDust(i, true));
+  for (let i = 0; i < N_CORE; i++) coreParticles.push(spawnCore(i, true));
+  for (let i = 0; i < N_FIELD; i++) fieldParticles.push(spawnField(i, true));
+  window.addEventListener('entoptic-blink', e => {
+    waves.push({ r: SUN_R + 10, strength: 1.0, duration: e.detail.duration, age: 0 });
+    for (const p of particles) {
+      const dx = p.x - W/2, dy = p.y - H/2;
+      const d = Math.sqrt(dx*dx + dy*dy) + 0.01;
+      const proximity = Math.max(0, 1 - Math.abs(d - SUN_R) / 200);
+      const force = proximity * 4;
+      p.vx += (dx/d) * force;
+      p.vy += (dy/d) * force;
+    }
+  });
+}
+
+function windowResized() {
+  recomputeDimensions();
+  resizeCanvas(W, H);
+  background(0);
+  particles = []; coreParticles = []; fieldParticles = [];
+  for (let i = 0; i < N_DUST; i++) particles.push(spawnDust(i, true));
+  for (let i = 0; i < N_CORE; i++) coreParticles.push(spawnCore(i, true));
+  for (let i = 0; i < N_FIELD; i++) fieldParticles.push(spawnField(i, true));
+}
+
+function spawnDust(idx, initial) {
+  const ang = Math.random() * Math.PI * 2;
+  const maxReach = Math.min(W, H) * 0.6;
+  const r = SUN_R + SUN_BUFFER + 20 + Math.pow(Math.random(), 0.7) * maxReach;
+  const x = W/2 + Math.cos(ang) * r, y = H/2 + Math.sin(ang) * r;
+  const surface = pickSurface();
+  return {
+    idx, x, y, homeX: x, homeY: y,
+    vx: (Math.random()-0.5) * 0.5, vy: (Math.random()-0.5) * 0.5,
+    phase: Math.random() * Math.PI * 2,
+    age: initial ? Math.floor(Math.random() * 200) : 0,
+    maxAge: 500 + Math.floor(Math.random() * 400),
+    size: 0.7 + Math.pow(Math.random(), 2) * 1.6,
+    surface,
+    // Each particle a slight wavelength offset around the captured wavelength
+    // so the dance has chromatic depth instead of being monochrome.
+    wavelengthOffset: (Math.random() - 0.5) * 18
+  };
+}
+
+function spawnCore(idx, initial) {
+  const ang = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(Math.random()) * (SUN_R - 8);
+  return {
+    idx,
+    x: W/2 + Math.cos(ang) * r, y: H/2 + Math.sin(ang) * r,
+    vx: (Math.random()-0.5) * 0.4, vy: (Math.random()-0.5) * 0.4,
+    phase: Math.random() * Math.PI * 2,
+    age: initial ? Math.floor(Math.random() * 150) : 0,
+    maxAge: 400 + Math.floor(Math.random() * 300),
+    size: 0.9 + Math.pow(Math.random(), 2) * 1.6
+  };
+}
+
+function spawnField(idx, initial) {
+  return {
+    idx,
+    x: Math.random() * W, y: Math.random() * H,
+    vx: (Math.random()-0.5) * 0.2, vy: (Math.random()-0.5) * 0.2,
+    age: initial ? Math.floor(Math.random() * 300) : 0,
+    maxAge: 700 + Math.floor(Math.random() * 500),
+    size: 0.5 + Math.pow(Math.random(), 3) * 1.0
+  };
+}
+
+function updateDust(p, t) {
+  const s = p.surface;
+  const dx = W/2 - p.x, dy = H/2 - p.y;
+  const d = Math.sqrt(dx*dx + dy*dy) + 0.01;
+  // Tangential drift (the resting motion of the surface)
+  const tangSpeed = 0.7 + (1 - LIVE.openness) * 1.2;
+  p.vx += (-dy/d) * tangSpeed * 0.04 * (s.damping > 0.95 ? 0.4 : 1);
+  p.vy += ( dx/d) * tangSpeed * 0.04 * (s.damping > 0.95 ? 0.4 : 1);
+  // Surface-specific noise jitter — leaves flicker, water barely moves, stone rests
+  const sc = 0.014, tt = t * 0.001;
+  p.vx += Math.sin(p.x*sc + tt + p.phase) * 0.06 * s.jitter;
+  p.vy += Math.cos(p.y*sc - tt + p.phase) * 0.06 * s.jitter;
+  // Homing — particles slowly return to their home position (recovery)
+  // Stone barely moves from home; cloth has lots of momentum so weak homing.
+  p.vx += (p.homeX - p.x) * s.recovery;
+  p.vy += (p.homeY - p.y) * s.recovery;
+  // Wave forces — surfaces respond differently to the same gust
+  for (const w of waves) {
+    const wd = d - w.r;
+    if (Math.abs(wd) < 30) {
+      // Surface gust amplitude scales the wave's effect
+      const force = w.strength * Math.exp(-wd*wd / 200) * 0.6 * s.gust * 0.18;
+      p.vx -= (dx/d) * force;
+      p.vy -= (dy/d) * force;
+    }
+  }
+  // Surface-specific damping — the key parameter for "feel"
+  p.vx *= s.damping;
+  p.vy *= s.damping;
+  p.x += p.vx; p.y += p.vy;
+  const minR = SUN_R + SUN_BUFFER;
+  if (d < minR) {
+    const push = (minR - d) * 0.55;
+    p.x -= (dx/d) * push;
+    p.y -= (dy/d) * push;
+    p.vx *= 0.4; p.vy *= 0.4;
+  }
+  const outerWall = Math.min(W, H) * 0.55;
+  if (d > outerWall) {
+    p.vx += (dx/d) * 0.04;
+    p.vy += (dy/d) * 0.04;
+  }
+  p.age++;
+  if (p.age > p.maxAge ||
+      p.x < -40 || p.x > W+40 || p.y < -40 || p.y > H+40) {
+    Object.assign(p, spawnDust(p.idx, false));
+  }
+}
+
+function updateCore(p, t) {
+  const dx = (p.x - W/2) / SUN_R, dy = (p.y - H/2) / SUN_R;
+  const tvx = Math.sin(dx * Math.PI * 1.2) * dy * 1.0;
+  const tvy = -Math.cos(dx * Math.PI * 1.2) * 0.8;
+  p.vx += (tvx - p.vx) * 0.15;
+  p.vy += (tvy - p.vy) * 0.15;
+  const breathHz = LIVE.blinkRate / 60 + 0.1;
+  const breath = 1 + 0.04 * Math.sin(t * 0.001 * breathHz * 2 * Math.PI);
+  p.x += p.vx * breath;
+  p.y += p.vy * breath;
+  const cdx = p.x - W/2, cdy = p.y - H/2;
+  const cd = Math.sqrt(cdx*cdx + cdy*cdy) + 0.001;
+  if (cd > SUN_R - 5) {
+    const push = (cd - (SUN_R - 5)) * 0.5;
+    p.x -= (cdx/cd) * push;
+    p.y -= (cdy/cd) * push;
+    p.vx *= 0.5; p.vy *= 0.5;
+  }
+  p.age++;
+  if (p.age > p.maxAge) Object.assign(p, spawnCore(p.idx, false));
+}
+
+function updateField(p, t) {
+  const sc = 0.012;
+  p.vx += Math.sin(p.x*sc + t*0.0003) * 0.05;
+  p.vy += Math.cos(p.y*sc - t*0.0003) * 0.05;
+  p.vx *= 0.92; p.vy *= 0.92;
+  p.x += p.vx; p.y += p.vy;
+  if (p.x < -8) p.x = W + 8;
+  if (p.x > W+8) p.x = -8;
+  if (p.y < -8) p.y = H + 8;
+  if (p.y > H+8) p.y = -8;
+  const dx = W/2 - p.x, dy = H/2 - p.y;
+  const d = Math.sqrt(dx*dx + dy*dy) + 0.01;
+  if (d < SUN_R + 4) {
+    p.x -= (dx/d) * (SUN_R + 4 - d);
+    p.y -= (dy/d) * (SUN_R + 4 - d);
+  }
+  p.age++;
+  if (p.age > p.maxAge) Object.assign(p, spawnField(p.idx, false));
+}
+
+function splatMirrors(x, y, size, alpha, wavelengthOffset = 0) {
+  const settled = Math.max(0.25, 1 - LIVE.lastBlinkAgo / 6);
+  const sym = LIVE.symmetry;
+  const cx = W/2, cy = H/2;
+  const dx = x - cx, dy = y - cy;
+  const ang = Math.atan2(dy, dx);
+  const r = Math.sqrt(dx*dx + dy*dy);
+  // Color from captured wavelength (set at last blink), with optional per-particle offset
+  let R, G, B;
+  if (wavelengthOffset !== 0) {
+    const wl = Math.max(380, Math.min(780, LIVE.capturedWavelength + wavelengthOffset));
+    [R, G, B] = wavelengthToRGB(wl);
+  } else {
+    [R, G, B] = LIVE.capturedRGB;
+  }
+  noStroke();
+  for (let i = 0; i < sym; i++) {
+    const a = ang + i * (2*Math.PI / sym);
+    const sx = cx + Math.cos(a) * r;
+    const sy = cy + Math.sin(a) * r;
+    const fade = i === 0 ? 1.0 : (0.3 + 0.55 * settled);
+    fill(R, G, B, alpha * fade);
+    ellipse(sx, sy, size);
+    const my = H - sy;
+    const depthFade = Math.max(0.18, 1 - Math.abs(my - H/2) / (H * 0.8));
+    fill(R, G, B, alpha * fade * 0.4 * depthFade);
+    ellipse(sx, my, size * 0.92);
+  }
+}
+
+function drawNestedSuns(t) {
+  const depth = LIVE.recursionDepth;
+  const breathHz = LIVE.blinkRate / 60 + 0.1;
+  const breath = 1 + 0.025 * Math.sin(t * 0.001 * breathHz * 2 * Math.PI);
+  for (let level = 0; level < depth; level++) {
+    const scale = Math.pow(0.46, level);
+    const r = SUN_R * scale * breath;
+    const alphaScale = Math.pow(0.78, level);
+    noFill();
+    for (let j = 4; j >= 1; j--) {
+      stroke(220, 220, 215, (5 + j*1.5) * alphaScale);
+      strokeWeight(j * 1.0);
+      ellipse(W/2, H/2, r * 2 + j * 1.4);
+    }
+    stroke(245, 245, 240, 90 * alphaScale);
+    strokeWeight(0.7);
+    ellipse(W/2, H/2, r * 2);
+  }
+  noStroke(); fill(255, 255, 255, 220);
+  ellipse(W/2, H/2, 4);
+}
+
+// ============================================================
+// YANTRA — the centerpiece
+// ============================================================
+function drawYantra(t) {
+  const settled = Math.max(0.25, 1 - LIVE.lastBlinkAgo / 6);
+  const breathHz = LIVE.blinkRate / 60 + 0.1;
+  const breath = 1 + 0.018 * Math.sin(t * 0.001 * breathHz * 2 * Math.PI);
+  const baseR = SUN_R * breath;
+  const yantraAlpha = (90 + 80 * settled + 60 * (1 - LIVE.openness));
+  push();
+  translate(W/2, H/2);
+  switch (LIVE.yantraIdx) {
+    case 0: drawSriYantra(baseR, yantraAlpha); break;
+    case 1: drawGaneshYantra(baseR, yantraAlpha); break;
+    case 2: drawKaliYantra(baseR, yantraAlpha); break;
+    case 3: break;
+  }
+  pop();
+}
+
+function drawSriYantra(R, alpha) {
+  noFill();
+  stroke(245, 245, 240, alpha * 0.9);
+  strokeWeight(0.9);
+  drawLotus(R * 1.05, R * 1.18, 16, alpha * 0.5);
+  drawLotus(R * 0.85, R * 0.96, 8, alpha * 0.7);
+  for (let i = 0; i < 3; i++) {
+    stroke(245, 245, 240, alpha * 0.6);
+    strokeWeight(0.7);
+    ellipse(0, 0, R * (0.78 + i * 0.04) * 2);
+  }
+  stroke(245, 245, 240, alpha);
+  strokeWeight(0.85);
+  const r = R * 0.72;
+  const Y = [-1.00, -0.78, -0.56, -0.31, -0.06, 0.18, 0.42, 0.66, 0.90].map(v => v * r);
+  const W_ = [0.00, 0.50, 0.74, 0.86, 1.00, 0.94, 0.74, 0.42, 0.00].map(v => v * r);
+  const tri = (apex_y, base_y, hw) => {
+    beginShape();
+    vertex(0, apex_y);
+    vertex(-hw, base_y);
+    vertex( hw, base_y);
+    endShape(CLOSE);
+  };
+  tri(Y[0], Y[3], W_[3]);
+  tri(Y[1], Y[4], W_[4]);
+  tri(Y[2], Y[5], W_[5]);
+  tri(Y[3], Y[6], W_[6]);
+  tri(Y[8], Y[5], W_[5]);
+  tri(Y[7], Y[4], W_[4]);
+  tri(Y[6], Y[3], W_[3]);
+  tri(Y[5], Y[2], W_[2]);
+  tri(Y[4], Y[1], W_[1]);
+  for (let i = 0; i < 3; i++) {
+    stroke(245, 245, 240, alpha * (0.4 - i * 0.08));
+    strokeWeight(0.6);
+    const s = R * (1.32 + i * 0.04);
+    rect(-s, -s, s * 2, s * 2);
+  }
+  stroke(245, 245, 240, alpha * 0.5);
+  strokeWeight(0.6);
+  const sq = R * 1.36, gate = R * 0.06;
+  line(-gate, -sq, gate, -sq); line(0, -sq, 0, -sq - gate);
+  line(-gate, sq, gate, sq);   line(0, sq, 0, sq + gate);
+  line(-sq, -gate, -sq, gate); line(-sq, 0, -sq - gate, 0);
+  line(sq, -gate, sq, gate);   line(sq, 0, sq + gate, 0);
+  noStroke();
+  fill(255, 255, 255, alpha * 1.4);
+  ellipse(0, 0, 5);
+}
+
+function drawGaneshYantra(R, alpha) {
+  noFill();
+  stroke(245, 245, 240, alpha);
+  strokeWeight(0.9);
+  drawLotus(R * 0.78, R * 0.96, 8, alpha * 0.7);
+  stroke(245, 245, 240, alpha * 0.7);
+  strokeWeight(0.7);
+  ellipse(0, 0, R * 1.5);
+  ellipse(0, 0, R * 0.72 * 2);
+  stroke(245, 245, 240, alpha);
+  strokeWeight(0.85);
+  const sR = R * 0.55;
+  drawNGonTriangle(-Math.PI / 2, sR);
+  drawNGonTriangle(Math.PI / 2, sR);
+  stroke(245, 245, 240, alpha);
+  strokeWeight(1.1);
+  drawNGonTriangle(-Math.PI / 2, sR * 0.55);
+  noStroke(); fill(255, 255, 255, alpha * 1.4);
+  ellipse(0, 0, 4);
+  for (let i = 0; i < 2; i++) {
+    noFill();
+    stroke(245, 245, 240, alpha * (0.45 - i * 0.1));
+    strokeWeight(0.55);
+    const s = R * (1.18 + i * 0.05);
+    rect(-s, -s, s * 2, s * 2);
+  }
+}
+
+function drawKaliYantra(R, alpha) {
+  noFill();
+  stroke(245, 245, 240, alpha);
+  drawLotus(R * 0.82, R * 1.02, 8, alpha * 0.7);
+  stroke(245, 245, 240, alpha * 0.7);
+  strokeWeight(0.7);
+  ellipse(0, 0, R * 0.78 * 2);
+  stroke(245, 245, 240, alpha);
+  strokeWeight(0.9);
+  for (let i = 0; i < 5; i++) {
+    drawNGonTriangle(Math.PI / 2, R * (0.72 - i * 0.10));
+  }
+  noStroke(); fill(255, 255, 255, alpha * 1.4);
+  ellipse(0, 0, 4);
+  for (let i = 0; i < 2; i++) {
+    noFill();
+    stroke(245, 245, 240, alpha * (0.45 - i * 0.1));
+    strokeWeight(0.55);
+    const s = R * (1.18 + i * 0.05);
+    rect(-s, -s, s * 2, s * 2);
+  }
+}
+
+function drawLotus(rIn, rOut, n, alpha) {
+  noFill();
+  stroke(245, 245, 240, alpha);
+  strokeWeight(0.7);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const wedge = Math.PI / n;
+    const x1 = Math.cos(a - wedge) * rIn, y1 = Math.sin(a - wedge) * rIn;
+    const x2 = Math.cos(a + wedge) * rIn, y2 = Math.sin(a + wedge) * rIn;
+    const tipX = Math.cos(a) * rOut, tipY = Math.sin(a) * rOut;
+    beginShape();
+    vertex(x1, y1);
+    bezierVertex(
+      Math.cos(a - wedge*0.4) * (rIn + rOut)/2,
+      Math.sin(a - wedge*0.4) * (rIn + rOut)/2,
+      Math.cos(a - wedge*0.15) * rOut * 0.95,
+      Math.sin(a - wedge*0.15) * rOut * 0.95,
+      tipX, tipY
+    );
+    bezierVertex(
+      Math.cos(a + wedge*0.15) * rOut * 0.95,
+      Math.sin(a + wedge*0.15) * rOut * 0.95,
+      Math.cos(a + wedge*0.4) * (rIn + rOut)/2,
+      Math.sin(a + wedge*0.4) * (rIn + rOut)/2,
+      x2, y2
+    );
+    endShape();
+  }
+  stroke(245, 245, 240, alpha * 0.6);
+  strokeWeight(0.5);
+  ellipse(0, 0, rIn * 2);
+}
+
+function drawNGonTriangle(apexAngle, r) {
+  beginShape();
+  for (let i = 0; i < 3; i++) {
+    const a = apexAngle + (i * 2 * Math.PI / 3);
+    vertex(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  endShape(CLOSE);
+}
+
+function drawWaves() {
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i];
+    w.r += 1.8;
+    w.strength *= 0.985;
+    w.age++;
+    if (w.r > Math.max(W, H) * 0.7 || w.strength < 0.02) {
+      waves.splice(i, 1);
+      continue;
+    }
+    noFill();
+    stroke(245, 245, 240, w.strength * 80);
+    strokeWeight(1.2);
+    ellipse(W/2, H/2, w.r * 2);
+  }
+}
+
+function draw() {
+  const t = millis();
+  const fadeAlpha = Math.round(8 + LIVE.openness * 12);
+  noStroke();
+  fill(0, fadeAlpha);
+  rect(0, 0, W, H);
+
+  // Ambient field
+  for (const p of fieldParticles) {
+    updateField(p, t);
+    const a = 30 + Math.min(40, Math.hypot(p.vx, p.vy) * 30);
+    splatMirrors(p.x, p.y, p.size, a * 0.6);
+  }
+  // Dust dance — each surface population responds to the same gust differently
+  const dustBoost = 1 + (1 - LIVE.openness) * 1.5;
+  for (const p of particles) {
+    updateDust(p, t);
+    const dx = W/2 - p.x, dy = H/2 - p.y;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    const proximity = Math.max(0, 1 - (d - (SUN_R + SUN_BUFFER)) / 240);
+    const sp = Math.hypot(p.vx, p.vy);
+    const a = (60 + proximity * 100 + Math.min(sp * 18, 60)) * dustBoost;
+    splatMirrors(p.x, p.y, p.size, a, p.wavelengthOffset);
+  }
+  // Wavefronts
+  drawWaves();
+  // Nested sun rims
+  drawNestedSuns(t);
+  // Yantra (centerpiece)
+  drawYantra(t);
+  // Sun core (volcanic)
+  for (const p of coreParticles) {
+    updateCore(p, t);
+    const dx = p.x - W/2, dy = p.y - H/2;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    const limb = Math.pow(d / SUN_R, 1.4);
+    const sp = Math.hypot(p.vx, p.vy);
+    const a = 110 + limb * 85 + Math.min(sp * 14, 40);
+    splatMirrors(p.x, p.y, p.size + 0.5, a);
+  }
+  // Live spectrum indicator — a faint glow at the canvas edges showing
+  // the CURRENT wavelength (what would be captured if you blinked now).
+  // This is the feedback loop: viewer sees themselves traveling the spectrum.
+  if (LIVE.lastBlinkAgo > 0.4) {
+    const liveRGB = wavelengthToRGB(LIVE.currentWavelength);
+    const glowAlpha = Math.min(1, LIVE.lastBlinkAgo / 2) * 28;
+    // Top + bottom edge halos
+    const grad = drawingContext.createLinearGradient(0, 0, 0, H);
+    const c = `rgb(${liveRGB[0]}, ${liveRGB[1]}, ${liveRGB[2]})`;
+    grad.addColorStop(0,    `rgba(${liveRGB[0]}, ${liveRGB[1]}, ${liveRGB[2]}, ${glowAlpha/255})`);
+    grad.addColorStop(0.18, `rgba(${liveRGB[0]}, ${liveRGB[1]}, ${liveRGB[2]}, 0)`);
+    grad.addColorStop(0.82, `rgba(${liveRGB[0]}, ${liveRGB[1]}, ${liveRGB[2]}, 0)`);
+    grad.addColorStop(1,    `rgba(${liveRGB[0]}, ${liveRGB[1]}, ${liveRGB[2]}, ${glowAlpha/255})`);
+    drawingContext.fillStyle = grad;
+    drawingContext.fillRect(0, 0, W, H);
+  }
+
+  // Blink-pulse flash
+  if (LIVE.blinkPulse > 0.05) {
+    const [fr, fg, fb] = LIVE.capturedRGB;
+    fill(fr, fg, fb, LIVE.blinkPulse * 35);
+    rect(0, 0, W, H);
+  }
+}
+</script>
+</body>
+</html>
